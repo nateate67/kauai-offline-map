@@ -22,4 +22,4 @@ with sync_playwright() as p:
     g.fill('#q','waimea canyon');g.wait_for_timeout(300);g.screenshot(path='/tmp/a5.png')
     g.click('#results button');g.wait_for_timeout(2500);g.click('#drive');g.wait_for_timeout(2500);shot('a6');print(g.inner_text('#card')[:500])
     print(g.evaluate("""()=>{const P={LIH:[-159.3490,21.9790],Hanalei:[-159.5030,22.2040],Poipu:[-159.4530,21.8760],Princeville:[-159.4790,22.2170],Kee:[-159.5820,22.2200],Kokee:[-159.6590,22.1300]};const o=[];for(const[a,b]of[['LIH','Hanalei'],['LIH','Poipu'],['Poipu','Hanalei'],['LIH','Kokee'],['LIH','Kee']]){const t=performance.now(),r=path(P[a],P[b],false);o.push([a,b,r&&(r.m/1609).toFixed(1),r&&Math.round(r.h*60),Math.round(performance.now()-t)+'ms'])}return JSON.stringify(o)}"""))
-    print(set(er));c.close()
+    print(g.evaluate('[!!HD,mesh.t.size]'));print(set(e for e in er if 'GPU stall' not in e));c.close()

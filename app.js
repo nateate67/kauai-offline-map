@@ -10,34 +10,36 @@ const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='M
 let dbp;
 function db(){return dbp||=new Promise((ok,no)=>{const r=indexedDB.open('kauai',1);r.onupgradeneeded=()=>r.result.createObjectStore('c');r.onsuccess=()=>{r.result.onclose=()=>dbp=null;ok(r.result)};r.onerror=()=>{dbp=null;no(r.error)}})}
 async function tx(mode,f){const d=await db();return new Promise((ok,no)=>{const t=d.transaction('c',mode),q=f(t.objectStore('c'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error||Error('Storage failed'))})}
-let IDX;
+let IDX,HD=null,HDsaved=null;
 const mem=new Map(),pend=new Map();
-async function chunk(i){
-  const n=IDX.files[i][0];
+async function chunk(n){
   if(mem.has(n)){const v=mem.get(n);mem.delete(n);mem.set(n,v);return v}
   if(!pend.has(n))pend.set(n,(async()=>{
     try{
       const v=await tx('readonly',s=>s.get(n));
       if(!v)throw Error('Missing map piece '+n);
-      mem.set(n,v);while(mem.size>24)mem.delete(mem.keys().next().value);
+      mem.set(n,v);while(mem.size>30)mem.delete(mem.keys().next().value);
       return v;
     }finally{pend.delete(n)}
   })());
   return pend.get(n);
 }
-async function tile(k){const e=IDX.tiles[k];if(!e)return null;return new Uint8Array(await chunk(e[0]),e[1],e[2])}
+async function tile(k,raw){
+  const I=IDX.tiles[k]?IDX:HD,e=I?.tiles[k];if(!e)return null;
+  const b=new Uint8Array(await chunk(I.files[e[0]][0]),e[1],e[2]);return raw?gunzip(b):b;
+}
 async function gunzip(b){return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}
 
 /* ---------- tile protocol ---------- */
-const flat=(()=>{let p;return()=>p||=new Promise(r=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='rgb(128,0,0)';x.fillRect(0,0,256,256);c.toBlob(b=>r(b.arrayBuffer()),'image/png')}).then(b=>b)})();
+const FLAT=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAIAAADTED8xAAACvElEQVR4nO3TMQEAIAzAMED5pCNjRxMFfXrnQNfbDoBNBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxAmgFIMwBpBiDNAKQZgDQDkGYA0gxA2gfEPAKAiZTlsQAAAABJRU5ErkJggg=='),c=>c.charCodeAt());   // elevation tile for open sea: 0 m everywhere
 const seaTile=(()=>{let p;return()=>p||=new Promise(r=>{const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.fillStyle=SEA;x.fillRect(0,0,8,8);c.toBlob(b=>r(b.arrayBuffer()),'image/png')})})();
-const SEA='#12404f';
+const SEA='#143a5c';
 maplibregl.addProtocol('k',async q=>{
   const [k,z,x,y]=q.url.slice(4).split('/'),Z=+z,X=+x,Y=+y;
   let b=await tile(`${k}/${z}/${x}/${y}`);
   if(k==='v')return{data:b?await gunzip(b):new ArrayBuffer(0)};
   if(b)return{data:b.slice().buffer};
-  if(k==='t')return{data:(await flat()).slice(0)};
+  if(k==='t')return{data:FLAT.slice().buffer};
   // no photo at this zoom here: enlarge the nearest coarser one
   for(let d=1;d<=Z-8;d++){
     b=await tile(`s/${Z-d}/${X>>d}/${Y>>d}`);if(!b)continue;
@@ -52,13 +54,14 @@ maplibregl.addProtocol('k',async q=>{
 
 /* ---------- download ---------- */
 const mb=b=>Math.round(b/1e6)+' MB';
-async function missing(){const have=new Set(await tx('readonly',s=>s.getAllKeys()));return IDX.files.map((f,i)=>i).filter(i=>!have.has(IDX.files[i][0]))}
+async function missing(ix){const have=new Set(await tx('readonly',s=>s.getAllKeys()));return ix.files.filter(f=>!have.has(f[0]))}
+const sum=l=>l.reduce((a,f)=>a+f[1],0);
 let abort=false;
 async function download(list,onp){
-  const total=IDX.bytes,q=[...list];let done=total-list.reduce((a,i)=>a+IDX.files[i][1],0);onp(done,total);
+  const total=sum(list),q=[...list];let done=0;onp(0,total);
   const work=async()=>{
     while(q.length&&!abort){
-      const i=q.shift(),[n,len]=IDX.files[i];
+      const[n,len]=q.shift();
       for(let t=0;;t++){
         try{
           const r=await fetch(`d/${n}.bin`,{cache:'no-store'});if(!r.ok)throw Error('Server answered '+r.status);
@@ -71,7 +74,7 @@ async function download(list,onp){
   };
   await Promise.all(Array.from({length:5},work));
 }
-async function prune(){const ok=new Set(IDX.files.map(f=>f[0]));for(const k of await tx('readonly',s=>s.getAllKeys()))if(k!=='idx'&&!ok.has(k))await tx('readwrite',s=>s.delete(k))}
+async function prune(...ix){const ok=new Set(['idx','hd',...ix.filter(Boolean).flatMap(x=>x.files.map(f=>f[0]))]);for(const k of await tx('readonly',s=>s.getAllKeys()))if(!ok.has(k))await tx('readwrite',s=>s.delete(k))}
 async function shellReady(){
   if(!('serviceWorker'in navigator))throw Error('This browser cannot store the app. Open it in Safari.');
   await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});
@@ -84,39 +87,49 @@ async function boot(){
     <ol><li>Tap the <b>Share</b> button in Safari.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>Kauai Map</b> from your Home Screen while still on Wi-Fi.</li></ol>`);
     return;
   }
-  let sw;try{sw=shellReady();sw.catch(()=>{});IDX=await(await fetch('index.json')).json()}catch(e){step(`<p>Couldn't load the map list. Connect to Wi-Fi and open the app again.</p><p class="note">${esc(e.message)}</p>`);return}
-  let miss;try{miss=await missing()}catch(e){step(`<p>This phone isn't letting the app store data. Turn off Private Browsing and try again.</p><p class="note">${esc(e.message)}</p>`);return}
-  // The saved index is only replaced once its pieces are all on the phone, so an unfinished update never blanks the map.
-  if(!miss.length){await tx('readwrite',s=>s.put(IDX,'idx'));start();if(navigator.onLine)sw.then(()=>{},()=>{});return}
-  let old=null;try{
-    old=await tx('readonly',s=>s.get('idx'))||await(await fetch('index-v1.json')).json();
-    const have=new Set(await tx('readonly',s=>s.getAllKeys()));if(!old.files.every(f=>have.has(f[0])))old=null;
-  }catch{old=null}
-  const need=miss.reduce((a,i)=>a+IDX.files[i][1],0),upd=!!old;
-  if(upd&&!navigator.onLine){IDX=old;start();return}
-  step(`<p>${upd?'A sharper map is ready. Download it on Wi-Fi, or keep using the one you have.':'Save the whole island to this phone. Do this on Wi-Fi.'}</p>
-  <button class="btn" id="go">Download ${mb(need)}</button>${upd?'<button class="btn alt" id="skip">Not now</button>':''}
-  <p class="note">Keep the app open until it finishes. If it stops, reopen it and it carries on where it left off.</p>`);
-  if(upd)$('#skip').onclick=()=>{IDX=old;start()};
-  $('#go').onclick=async()=>{
+  let sw,base,hd;
+  try{sw=shellReady();sw.catch(()=>{});[base,hd]=await Promise.all(['index.json','index-hd.json'].map(u=>fetch(u).then(r=>r.json())))}catch(e){step(`<p>Couldn't load the map list. Connect to Wi-Fi and open the app again.</p><p class="note">${esc(e.message)}</p>`);return}
+  let mb1,mh,old=null,oldHd=null;
+  try{
+    mb1=await missing(base);mh=await missing(hd);
+    // A saved index stays in use until every piece of its replacement is on the phone, so a half-finished update never blanks the map.
+    if(mb1.length){old=await tx('readonly',s=>s.get('idx'));for(const u of['index-v2.json','index-v1.json'])if(!old)old=await fetch(u).then(r=>r.json()).then(async o=>(await missing(o)).length?null:o).catch(()=>null);if(old&&(await missing(old)).length)old=null}
+    if(mh.length){oldHd=await tx('readonly',s=>s.get('hd'));if(oldHd&&(await missing(oldHd)).length)oldHd=null}
+  }catch(e){step(`<p>This phone isn't letting the app store data. Turn off Private Browsing and try again.</p><p class="note">${esc(e.message)}</p>`);return}
+  const use=()=>{IDX=mb1.length?old:base;HD=mh.length?oldHd:hd;start()};
+  const can=!mb1.length||old;
+  if(!mb1.length)await tx('readwrite',s=>s.put(base,'idx'));
+  if(!mh.length)await tx('readwrite',s=>s.put(hd,'hd'));
+  const ask=params.get('get')==='hd'||sessionStorage.getItem('hd');sessionStorage.removeItem('hd');
+  if(!mb1.length&&!mh.length||can&&!navigator.onLine||!mb1.length&&ls.get('noHd')===hd.bytes&&!ask){use();return}
+  const all=[...mb1,...mh];
+  step(`<p>${can?'The photorealistic map is ready to download.':'Save the whole island to this phone.'} Do this on Wi-Fi.</p>
+  <button class="btn" id="go">Photorealistic map, ${mb(sum(all))}</button>
+  ${mb1.length?`<button class="btn alt" id="lite">${can?'Update without close-up detail':'Smaller map'}, ${mb(sum(mb1))}</button>`:''}
+  ${can?'<button class="btn alt" id="skip">Not now</button>':''}
+  <p class="note">Photorealistic adds 2-foot aerial photos and textured 3D buildings and trees. Keep the app open until it finishes. If it stops, reopen it and it carries on where it left off.</p>`);
+  if(can)$('#skip').onclick=()=>{if(!mb1.length)ls.set('noHd',hd.bytes);use()};
+  const run=async(list,withHd)=>{
     abort=false;step(`<p id="t">Saving Kauai to this phone</p><div class="bar"><i></i></div><p class="note" id="n"></p>`);
     let lock;try{lock=await navigator.wakeLock?.request('screen')}catch{}
     try{
       try{await navigator.storage?.persist?.()}catch{}
-      await download(miss,(d,t)=>{$('.bar i').style.width=100*d/t+'%';$('#n').textContent=`${mb(d)} of ${mb(t)}`});
+      await download(list,(d,t)=>{$('.bar i').style.width=100*d/t+'%';$('#n').textContent=`${mb(d)} of ${mb(t)}`});
       $('#t').textContent='Checking the saved copy';
       await sw;
-      const left=await missing();if(left.length)throw Error(left.length+' pieces did not save');
-      await tx('readwrite',s=>s.put(IDX,'idx'));await prune();lock?.release?.();
+      mb1=await missing(base);mh=await missing(hd);if(mb1.length||withHd&&mh.length)throw Error(mb1.length+mh.length+' pieces did not save');
+      await tx('readwrite',s=>s.put(base,'idx'));if(!mh.length)await tx('readwrite',s=>s.put(hd,'hd'));
+      if(!withHd)ls.set('noHd',hd.bytes);
+      await prune(base,mh.length?oldHd:hd);lock?.release?.();
       step(`<p><b>Saved.</b> The map now works without internet.</p><ol><li>Tap <b>Open the map</b>, then the location button at the bottom right, and allow location.</li><li>Turn on Airplane Mode and open the app again to check it before you leave.</li></ol><button class="btn" id="open">Open the map</button>`);
-      $('#open').onclick=start;
+      $('#open').onclick=use;
     }catch(e){
       lock?.release?.();abort=true;
-      step(`<p>${e?.name==='QuotaExceededError'?'There isn\'t enough free space on this phone.':'The download stopped before it finished.'} What was saved is kept.</p><p class="note">${esc(e.message)}</p><button class="btn" id="go2">Try again</button>${old?'<button class="btn alt" id="keep">Use the map I have</button>':''}`);
-      if(old)$('#keep').onclick=()=>{IDX=old;start()};
-      $('#go2').onclick=boot;
+      step(`<p>${e?.name==='QuotaExceededError'?'There isn\'t enough free space on this phone.':'The download stopped before it finished.'} What was saved is kept.</p><p class="note">${esc(e.message)}</p><button class="btn" id="go2">Try again</button>${can?'<button class="btn alt" id="keep">Use the map I have</button>':''}`);
+      $('#go2').onclick=()=>{sessionStorage.setItem('hd',1);boot()};if(can)$('#keep').onclick=use;
     }
   };
+  $('#go').onclick=()=>run(all,true);if(mb1.length)$('#lite').onclick=()=>run(mb1,false);
 }
 
 /* ---------- map ---------- */
@@ -128,19 +141,19 @@ const cls=(...c)=>['in',['get','c'],['literal',c]];
 const halo=(c='#0b2a31',w=1.4)=>({'text-halo-color':c,'text-halo-width':w});
 function style(){
   const base=location.href.replace(/[?#].*/,'').replace(/[^/]*$/,'');
-  const road=(id,f,color,m,min,minz=8)=>({id,type:'line',source:'v','source-layer':'road',minzoom:minz,filter:f,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':mw(m,min)}});
+  const road=(id,f,color,m,min,minz=8)=>({id,type:'line',source:'v','source-layer':'road',minzoom:minz,filter:f,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':mw(m,min),'line-opacity':HD?['interpolate',['linear'],['zoom'],14,1,16.3,id.endsWith('case')?0:.3]:1}});
   const L=[];
   for(const[k,m,min,z]of[['service',4,.7,14],['minor',7,1,11],['mid',9,1.5,9],['major',12,2.2,8]])L.push(road(k+'-case',cls(k),'#2b3336',m+2.2,min+1.3,z));
   L.push({id:'track',type:'line',source:'v','source-layer':'road',minzoom:11,filter:cls('track'),paint:{'line-color':'#d9b27c','line-width':mw(4,1),'line-dasharray':[3,1.2]}});
-  L.push({id:'foot-case',type:'line',source:'v','source-layer':'road',minzoom:12,filter:cls('foot'),paint:{'line-color':'#3a1d10','line-opacity':.6,'line-width':['interpolate',['linear'],['zoom'],12,2.4,17,5]}});
-  L.push({id:'foot',type:'line',source:'v','source-layer':'road',minzoom:12,filter:cls('foot'),paint:{'line-color':'#ffcf8a','line-width':['interpolate',['linear'],['zoom'],12,1.3,17,3],'line-dasharray':[2,1.3]}});
+  L.push({id:'foot-case',type:'line',source:'v','source-layer':'road',minzoom:12,filter:cls('foot'),paint:{'line-color':'#3a1d10','line-opacity':HD?.25:.6,'line-width':['interpolate',['linear'],['zoom'],12,2.4,17,5]}});
+  L.push({id:'foot',type:'line',source:'v','source-layer':'road',minzoom:12,filter:cls('foot'),paint:{'line-color':'#ffcf8a','line-opacity':HD?.75:1,'line-width':['interpolate',['linear'],['zoom'],12,1.3,17,HD?2:3],'line-dasharray':[2,1.3]}});
   for(const[k,c,m,min,z]of[['service','#d5d3cc',4,.7,14],['minor','#f6f3ea',7,1,11],['mid','#ffe9a8',9,1.5,9],['major','#ffc64a',12,2.2,8]])L.push(road(k,cls(k),c,m,min,z));
   const poi=(id,g,color,z)=>({id,type:'symbol',source:'v','source-layer':'poi',minzoom:z,filter:['==',['get','g'],g],
     layout:{'icon-image':'dot-'+g,'icon-size':['interpolate',['linear'],['zoom'],12,.38,17,.62],'text-field':['get','n'],'text-font':med,'text-size':['interpolate',['linear'],['zoom'],13,11,17,13.5],'text-anchor':'top','text-offset':[0,.75],'text-max-width':9,'text-optional':true,'symbol-sort-key':['get','r'],'icon-padding':3},paint:{'text-color':'#fff',...halo('#1b2b2f',1.5)}});
   return{version:8,glyphs:base+'fonts/{fontstack}/{range}.pbf',
     sources:{
-      s:{type:'raster',tiles:['k://s/{z}/{x}/{y}'],tileSize:256,minzoom:8,maxzoom:IDX.sz||15,attribution:IDX.credit||''},
-      t:{type:'raster-dem',tiles:['k://t/{z}/{x}/{y}'],tileSize:256,minzoom:9,maxzoom:14,encoding:'terrarium'},
+      s:{type:'raster',tiles:['k://s/{z}/{x}/{y}'],tileSize:HD?128:256,minzoom:8,maxzoom:HD?18:IDX.sz||15,attribution:IDX.credit||''},
+      t:{type:'raster-dem',tiles:['k://t/{z}/{x}/{y}'],tileSize:256,minzoom:9,maxzoom:HD?15:14,encoding:'terrarium'},
       h:{type:'raster-dem',tiles:['k://t/{z}/{x}/{y}'],tileSize:256,minzoom:9,maxzoom:13,encoding:'terrarium'},
       v:{type:'vector',tiles:['k://v/{z}/{x}/{y}'],minzoom:8,maxzoom:15},
       route:{type:'geojson',data:fc()},acc:{type:'geojson',data:fc()}
@@ -149,18 +162,18 @@ function style(){
     light:{anchor:'map',position:[1.3,235,42],intensity:.38},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':SEA}},
-      {id:'photo',type:'raster',source:'s',paint:{'raster-fade-duration':120,'raster-saturation':.1,'raster-contrast':.05}},
+      {id:'photo',type:'raster',source:'s',paint:{'raster-fade-duration':120,'raster-saturation':0}},
       {id:'plain',type:'background',layout:{visibility:'none'},paint:{'background-color':'#cfe3c4'}},
-      {id:'shade',type:'hillshade',source:'h',paint:{'hillshade-exaggeration':.22,'hillshade-shadow-color':'#0b2430','hillshade-highlight-color':'#fff7dc'}},
-      {id:'ground',type:'fill',source:'v','source-layer':'ground',filter:['!',cls('beach')],minzoom:12,paint:{'fill-color':['match',['get','c'],'water','#2f7f95','pool','#46c3dd','fair','#7dbb56','green','#a0d873','pitch','#79b25f','pier','#b99a72','park','#7d8488','air','#6b7378','#888'],'fill-opacity':['interpolate',['linear'],['zoom'],12,.15,16,['match',['get','c'],['pool','pier'],.9,.5]]}},
-      {id:'beach',type:'fill',source:'v','source-layer':'ground',filter:cls('beach'),paint:{'fill-color':'#f7dfa6','fill-opacity':['interpolate',['linear'],['zoom'],10,.8,14,.45,17,.3]}},
-      {id:'stream',type:'line',source:'v','source-layer':'stream',minzoom:11,paint:{'line-color':'#58b7d3','line-opacity':.75,'line-width':wid(11,.6,15,1.6,20,14)}},
+      {id:'shade',type:'hillshade',source:'h',paint:{'hillshade-exaggeration':HD?.08:.22,'hillshade-shadow-color':'#0b2430','hillshade-highlight-color':'#fff7dc'}},
+      {id:'ground',type:'fill',source:'v','source-layer':'ground',filter:['!',cls('beach')],minzoom:12,paint:{'fill-color':['match',['get','c'],'water','#2f7f95','pool','#46c3dd','fair','#7dbb56','green','#a0d873','pitch','#79b25f','pier','#b99a72','park','#7d8488','air','#6b7378','#888'],'fill-opacity':['interpolate',['linear'],['zoom'],12,.15,16,HD?0:['match',['get','c'],['pool','pier'],.9,.5]]}},
+      {id:'beach',type:'fill',source:'v','source-layer':'ground',filter:cls('beach'),paint:{'fill-color':'#f7dfa6','fill-opacity':HD?['interpolate',['linear'],['zoom'],10,.5,13,0]:['interpolate',['linear'],['zoom'],10,.8,14,.45,17,.3]}},
+      {id:'stream',type:'line',source:'v','source-layer':'stream',minzoom:11,paint:{'line-color':'#58b7d3','line-opacity':HD?.35:.75,'line-width':wid(11,.6,15,1.6,20,14)}},
       ...L,
       {id:'acc',type:'fill',source:'acc',paint:{'fill-color':'#1f7cff','fill-opacity':.16,'fill-outline-color':'#1f7cff'}},
       {id:'route-case',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':['interpolate',['linear'],['zoom'],10,7,17,15]}},
       {id:'route',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#d6247a','line-width':['interpolate',['linear'],['zoom'],10,4.5,17,10]}},
-      {id:'trees',type:'fill-extrusion',source:'v','source-layer':'tree',minzoom:15.4,paint:{'fill-extrusion-color':['get','k'],'fill-extrusion-height':['get','h'],'fill-extrusion-base':['get','b'],'fill-extrusion-opacity':1}},
-      {id:'buildings',type:'fill-extrusion',source:'v','source-layer':'building',minzoom:13,paint:{'fill-extrusion-color':['get','k'],'fill-extrusion-height':['get','h'],'fill-extrusion-base':['get','b'],'fill-extrusion-opacity':1}},
+      ...(HD?[]:[{id:'trees',type:'fill-extrusion',source:'v','source-layer':'tree',minzoom:15.4,paint:{'fill-extrusion-color':['get','k'],'fill-extrusion-height':['get','h'],'fill-extrusion-base':['get','b'],'fill-extrusion-opacity':1}},
+      {id:'buildings',type:'fill-extrusion',source:'v','source-layer':'building',minzoom:13,paint:{'fill-extrusion-color':['get','k'],'fill-extrusion-height':['get','h'],'fill-extrusion-base':['get','b'],'fill-extrusion-opacity':1}}]),
       {id:'l-stream',type:'symbol',source:'v','source-layer':'stream',minzoom:13,filter:['has','n'],layout:{'symbol-placement':'line','text-field':['get','n'],'text-font':ital,'text-size':12},paint:{'text-color':'#c5f0ff',...halo()}},
       {id:'l-road',type:'symbol',source:'v','source-layer':'road',minzoom:12,filter:['has','n'],layout:{'symbol-placement':'line','symbol-spacing':320,'text-field':['get','n'],'text-font':med,'text-size':['interpolate',['linear'],['zoom'],12,10.5,17,14],'text-max-angle':35},paint:{'text-color':'#fff',...halo('#22292b',1.7)}},
       {id:'l-ref',type:'symbol',source:'v','source-layer':'road',minzoom:9,filter:['all',['has','ref'],cls('major','mid')],layout:{'symbol-placement':'line','symbol-spacing':380,'text-field':['get','ref'],'text-font':med,'text-size':11,'text-rotation-alignment':'viewport','text-pitch-alignment':'viewport','icon-image':'shield','icon-text-fit':'both','icon-text-fit-padding':[2,5,2,5],'icon-rotation-alignment':'viewport','icon-pitch-alignment':'viewport'},paint:{'text-color':'#1a2a2e'}},
@@ -180,20 +193,25 @@ function icons(){
 }
 const SW={photo:['Satellite photo',['photo']],bld:['3D buildings',['buildings']],tree:['Trees',['trees']],road:['Roads and trails',['service-case','minor-case','mid-case','major-case','track','foot-case','foot','service','minor','mid','major','l-road','l-ref']],poi:['Places',['p-svc','p-shop','p-stay','p-food','p-out','p-health','p-fuel']]};
 let on=Object.assign({photo:1,bld:1,tree:1,road:1,poi:1},ls.get('layers',{}));
-function applyLayers(){for(const k in SW)for(const l of SW[k][1])map.setLayoutProperty(l,'visibility',on[k]?'visible':'none');map.setLayoutProperty('plain','visibility',on.photo?'none':'visible')}
+let mesh;
+function applyLayers(){if(mesh){mesh.show={bld:on.bld,tree:on.tree};map.triggerRepaint()}for(const k in SW)for(const l of SW[k][1])if(map.getLayer(l))map.setLayoutProperty(l,'visibility',on[k]?'visible':'none');map.setLayoutProperty('plain','visibility',on.photo?'none':'visible')}
 let started=false;
 async function start(){
   if(started)return;started=true;
   $('#setup').hidden=true;
+  // If the detailed version ran this phone out of memory twice in a row, open the lighter one so there is always a working map.
+  const bad=ls.get('crash',0);
+  if(HD&&(bad>=2||ls.get('hdOff'))){HDsaved=HD;HD=null;if(bad>=2){ls.set('hdOff',1);ls.set('crash',0);setTimeout(()=>toast('Close-up detail was turned off because the app kept closing. You can turn it back on under Layers.',9000),1500)}}
+  else if(HD){ls.set('crash',bad+1);const ok=()=>ls.set('crash',0);setTimeout(ok,20000);addEventListener('pagehide',ok);document.addEventListener('visibilitychange',()=>document.hidden&&ok())}
   [places,routes]=await Promise.all(['search.json','routes.json'].map(u=>fetch(u).then(r=>r.json()).catch(()=>null)));
   places=places||[];
   maplibregl.setWorkerUrl('maplibre-gl-csp-worker.js');
-  map=window.map=new maplibregl.Map({container:'map',style:style(),...HOME,...ls.get('view',{}),maxBounds:KAUAI,minZoom:8.5,maxZoom:19.5,maxPitch:76,attributionControl:false,canvasContextAttributes:{antialias:true},pixelRatio:Math.min(devicePixelRatio,2),maxTileCacheZoomLevels:3,fadeDuration:150});
+  map=window.map=new maplibregl.Map({container:'map',style:style(),...HOME,...ls.get('view',{}),maxBounds:KAUAI,minZoom:8.5,maxZoom:HD?20.5:19.5,maxPitch:76,attributionControl:false,canvasContextAttributes:{antialias:true},pixelRatio:Math.min(devicePixelRatio,2),maxTileCacheZoomLevels:3,fadeDuration:150});
   map.addControl(new maplibregl.ScaleControl({unit:'imperial'}),'bottom-left');
   map.touchZoomRotate.enable();
   map.on('error',e=>console.warn('map',e.error?.message));
   map.on('style.load',icons);
-  map.on('load',()=>{map.setTerrain({source:'t',exaggeration:1});applyLayers();window.ready=true});
+  map.on('load',()=>{if(HD){mesh=window.mesh=new MeshLayer(tile);map.addLayer(mesh,'l-stream')}map.setTerrain({source:'t',exaggeration:1});applyLayers();window.ready=true});
   map.on('moveend',()=>{const c=map.getCenter();ls.set('view',{center:[c.lng,c.lat],zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()})});
   map.on('rotate',()=>{$('#needle').style.transform=`rotate(${-map.getBearing()}deg)`;turn()});
   map.on('pitchend',()=>{$('#b-3d').textContent=map.getPitch()>15?'2D':'3D'});
@@ -240,7 +258,7 @@ function ui(){
   $('#b-north').onclick=()=>map.easeTo({bearing:0});
   $('#b-3d').onclick=()=>{map.easeTo({pitch:map.getPitch()>15?0:62,duration:700})};
   $('#b-loc').onclick=locate;
-  $('#b-layers').onclick=()=>{const p=$('#layers'),h=p.hidden;closeAll();p.hidden=!h;if(h){p.innerHTML='<button class="x" aria-label="Close">×</button><h2>Show on map</h2>'+Object.keys(SW).map(k=>`<label class="sw">${SW[k][0]}<input type="checkbox" data-k="${k}" ${on[k]?'checked':''}></label>`).join('')+`<p class="sub">Trees and roof shapes appear when you zoom in close. Many trees are placed by estimate.</p><p class="sub">${IDX.credit||''}</p>`;p.querySelector('.x').onclick=closeAll}};
+  $('#b-layers').onclick=()=>{const p=$('#layers'),h=p.hidden;closeAll();p.hidden=!h;if(h){p.innerHTML='<button class="x" aria-label="Close">×</button><h2>Show on map</h2>'+Object.keys(SW).map(k=>`<label class="sw">${SW[k][0]}<input type="checkbox" data-k="${k}" ${on[k]?'checked':''}></label>`).join('')+`<p class="sub">${HD?'3D buildings and trees appear when you zoom in close. Heights are measured along the coast and estimated elsewhere. Windows are illustrative.':'Trees and roof shapes appear when you zoom in close. Many trees are placed by estimate.'}</p>${HD||HDsaved?`<button class="btn" id="hdsw">${HD?'Use the lighter map':'Turn on photorealistic detail'}</button>`:'<button class="btn" id="gethd">Get the photorealistic map</button>'}<p class="sub">${IDX.credit||''}</p>`;p.querySelector('.x').onclick=closeAll;const w=$('#hdsw');if(w)w.onclick=()=>{ls.set('hdOff',HD?1:0);ls.set('crash',0);location.reload()};const h=$('#gethd');if(h)h.onclick=()=>{if(!navigator.onLine)return toast('Connect to Wi-Fi first.');sessionStorage.setItem('hd',1);location.reload()}}};
   $('#layers').onchange=e=>{on[e.target.dataset.k]=e.target.checked?1:0;ls.set('layers',on);applyLayers()};
   if(ls.get('gps'))locate();
 }
