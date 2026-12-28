@@ -1,1 +1,48 @@
-<!doctype html><meta name=viewport content="width=device-width"><title>Kauai offline map</title><p style="font:18px system-ui;padding:24px">The Kauai map is being built. Check back shortly.
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kauai offline map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kauai Map">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b3b46">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top">
+  <div id="searchbox"><input id="q" type="search" placeholder="Search beaches, food, roads" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Search"></div>
+  <div id="chips"></div>
+  <div id="results" hidden></div>
+</div>
+
+<div id="side">
+  <button id="b-layers" aria-label="Layers"><svg viewBox="0 0 24 24"><path d="M12 3 2 8.5 12 14l10-5.5zM4 13l8 4.5 8-4.5M4 17l8 4.5 8-4.5"/></svg></button>
+  <button id="b-3d" aria-label="Switch between 3D and flat">2D</button>
+  <button id="b-north" aria-label="Face north"><svg id="needle" viewBox="0 0 24 24"><path class="n" d="M12 2l4 10H8z"/><path class="s" d="M12 22l4-10H8z"/></svg></button>
+  <button id="b-loc" aria-label="Show my location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+</div>
+
+<div id="layers" class="panel" hidden></div>
+<div id="card" class="panel" hidden></div>
+<div id="toast" role="status" hidden></div>
+
+<div id="setup">
+  <div class="in">
+    <img src="icon-192.png" alt="" width="72" height="72">
+    <h1>Kauai offline map</h1>
+    <div id="step"></div>
+  </div>
+</div>
+<script src="maplibre-gl-csp.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

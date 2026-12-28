@@ -1,0 +1,25 @@
+import subprocess,time,sys,json
+from playwright.sync_api import sync_playwright
+srv=subprocess.Popen(['python3','-m','http.server','8123','-d','app'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
+U='http://localhost:8123/';t0=time.time();say=lambda *a:print(round(time.time()-t0,1),*a,flush=True)
+with sync_playwright() as p:
+    c=p.chromium.launch_persistent_context('/tmp/prof'+str(time.time()),executable_path='/usr/bin/google-chrome',headless=True,args=['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'],viewport={'width':390,'height':844},device_scale_factor=1,is_mobile=True,has_touch=True,user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',geolocation={'longitude':-159.3190,'latitude':22.0790,'accuracy':18},permissions=['geolocation'])
+    g=c.pages[0];er=[];g.on('console',lambda m:er.append(m.text) if m.type in('error','warning') else 0);g.on('pageerror',lambda e:er.append('PE '+str(e)))
+    g.goto(U);g.wait_for_timeout(500);g.screenshot(path='/tmp/s0.png')
+    g.goto(U+'?browser');g.wait_for_selector('#go');g.click('#go');g.wait_for_selector('#open',timeout=60000);say('downloaded');g.screenshot(path='/tmp/s1.png')
+    srv.kill();srv.wait();c.set_offline(True);say('server stopped')
+    g=c.new_page();c.pages[0].close();g.on('console',lambda m:er.append(m.text) if m.type in('error','warning') else 0);g.on('pageerror',lambda e:er.append('PE '+str(e)))
+    g.goto(U+'?browser');g.wait_for_function('window.ready===true',timeout=60000);say('opened offline')
+    def shot(n,w=25000):
+        try:g.wait_for_function('map.loaded()&&map.areTilesLoaded()&&!map.isMoving()',timeout=w)
+        except Exception:say('not idle',n)
+        g.screenshot(path=f'/tmp/{n}.png');say(n)
+    shot('a1')
+    g.evaluate("map.jumpTo({center:[-159.455,21.885],zoom:14.6,pitch:60,bearing:0})");g.wait_for_timeout(800);shot('a0')
+    g.click('#b-loc');g.wait_for_timeout(2500);shot('a2')
+    g.evaluate("map.jumpTo({center:[-159.3190,22.0765],zoom:17.2,pitch:62,bearing:-30})");g.wait_for_timeout(800);shot('a3')
+    g.evaluate("map.jumpTo({center:[-159.64,22.17],zoom:12.3,pitch:70,bearing:140})");g.wait_for_timeout(800);shot('a4')
+    g.fill('#q','waimea canyon');g.wait_for_timeout(300);g.screenshot(path='/tmp/a5.png')
+    g.click('#results button');g.wait_for_timeout(2500);g.click('#drive');g.wait_for_timeout(2500);shot('a6');print(g.inner_text('#card')[:500])
+    print(g.evaluate("""()=>{const P={LIH:[-159.3490,21.9790],Hanalei:[-159.5030,22.2040],Poipu:[-159.4530,21.8760],Princeville:[-159.4790,22.2170],Kee:[-159.5820,22.2200],Kokee:[-159.6590,22.1300]};const o=[];for(const[a,b]of[['LIH','Hanalei'],['LIH','Poipu'],['Poipu','Hanalei'],['LIH','Kokee'],['LIH','Kee']]){const t=performance.now(),r=path(P[a],P[b],false);o.push([a,b,r&&(r.m/1609).toFixed(1),r&&Math.round(r.h*60),Math.round(performance.now()-t)+'ms'])}return JSON.stringify(o)}"""))
+    print(set(er));c.close()
