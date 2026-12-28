@@ -181,14 +181,14 @@ for r in rd('division'):
     if r['subtype'] in('locality','neighborhood','macrohood') and r['n']:
         pop=r['population'] or 0;add('town',r['g'],8 if r['class']=='town' else 10 if r['class']=='village' else 12,n=r['n'],r={'town':1,'village':2}.get(r['class'],3));idx(r['n'],'Town',r['g'])
 # --- trees: mapped ones, plus low-poly fill where the photo shows dense vegetation near roads, trails, buildings
-Z15=(1836,14304)
+Z15=(3672,28608)
 TR=os.environ.get('TREES')!='skip'
 if TR:
  rng=np.random.default_rng(7);pts=[(p.x,p.y) for p in trees]
- A=np.load('data/s2.npy',mmap_mode='r');n15=2**15*256
+ A=np.load('data/m16.npy',mmap_mode='r');n15=2**16*256
  wt=STRtree(woods);near=STRtree(seglines+bl);bt=STRtree([b.buffer(3) for b in bl]);st=STRtree([s.buffer(5.5) for s in seglines])
  D=np.load('data/dem14.npy',mmap_mode='r')
- SPC=float(os.environ.get('SPC',32))
+ SPC=float(os.environ.get('SPC',24))
  xs=np.arange(BB[0]*KX,BB[2]*KX,SPC);ys=np.arange(BB[1]*KY,BB[3]*KY,SPC)
  X,Y=np.meshgrid(xs,ys);X=(X+rng.uniform(-.45,.45,X.shape)*SPC).ravel();Y=(Y+rng.uniform(-.45,.45,Y.shape)*SPC).ravel()
  lo,la=X/KX,Y/KY
@@ -196,10 +196,10 @@ if TR:
  ok=(px>=0)&(py>=0)&(px<A.shape[1])&(py<A.shape[0]);px=px.clip(0,A.shape[1]-1);py=py.clip(0,A.shape[0]-1)
  c=np.zeros((len(px),3),int)
  o=np.argsort(py);c[o]=np.asarray(A)[py[o],px[o]]
- R,Gc,Bc=c.T;elev=np.asarray(D)[(py//2),(px//2)]
- ok&=(Gc>Bc+4)&(Gc>=R)&(R+Gc+Bc<235)&(elev>1)
+ R,Gc,Bc=c.T;elev=np.asarray(D)[(py//4),(px//4)]
+ ok&=(Gc>Bc+3)&(Gc>=R-2)&(R+Gc+Bc<205)&(R+Gc+Bc>50)&(elev>.5)
  X,Y=X[ok],Y[ok];P=shapely.points(X,Y)
- i,_=near.query(P,predicate='dwithin',distance=float(os.environ.get('NEAR',110)));k=np.zeros(len(P),bool);k[i]=1
+ i,_=near.query(P,predicate='dwithin',distance=float(os.environ.get('NEAR',90)));k=np.zeros(len(P),bool);k[i]=1
  for t in(bt,st):
      i,_=t.query(P,predicate='within');k[i]=0
  pts+=list(zip(X[k]/KX,Y[k]/KY));print('trees mapped',len(trees),'filled',int(k.sum()))

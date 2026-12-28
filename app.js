@@ -71,7 +71,7 @@ async function download(list,onp){
   };
   await Promise.all(Array.from({length:5},work));
 }
-async function prune(){const ok=new Set(IDX.files.map(f=>f[0]));for(const k of await tx('readonly',s=>s.getAllKeys()))if(!ok.has(k))await tx('readwrite',s=>s.delete(k))}
+async function prune(){const ok=new Set(IDX.files.map(f=>f[0]));for(const k of await tx('readonly',s=>s.getAllKeys()))if(k!=='idx'&&!ok.has(k))await tx('readwrite',s=>s.delete(k))}
 async function shellReady(){
   if(!('serviceWorker'in navigator))throw Error('This browser cannot store the app. Open it in Safari.');
   await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});
@@ -86,12 +86,18 @@ async function boot(){
   }
   let sw;try{sw=shellReady();sw.catch(()=>{});IDX=await(await fetch('index.json')).json()}catch(e){step(`<p>Couldn't load the map list. Connect to Wi-Fi and open the app again.</p><p class="note">${esc(e.message)}</p>`);return}
   let miss;try{miss=await missing()}catch(e){step(`<p>This phone isn't letting the app store data. Turn off Private Browsing and try again.</p><p class="note">${esc(e.message)}</p>`);return}
-  if(!miss.length){start();if(navigator.onLine)sw.then(()=>{},()=>{});return}
-  const need=miss.reduce((a,i)=>a+IDX.files[i][1],0),upd=ls.get('done');
-  step(`<p>${upd?'A map update is ready.':'Save the whole island to this phone. Do this on Wi-Fi.'}</p>
+  // The saved index is only replaced once its pieces are all on the phone, so an unfinished update never blanks the map.
+  if(!miss.length){await tx('readwrite',s=>s.put(IDX,'idx'));start();if(navigator.onLine)sw.then(()=>{},()=>{});return}
+  let old=null;try{
+    old=await tx('readonly',s=>s.get('idx'))||await(await fetch('index-v1.json')).json();
+    const have=new Set(await tx('readonly',s=>s.getAllKeys()));if(!old.files.every(f=>have.has(f[0])))old=null;
+  }catch{old=null}
+  const need=miss.reduce((a,i)=>a+IDX.files[i][1],0),upd=!!old;
+  if(upd&&!navigator.onLine){IDX=old;start();return}
+  step(`<p>${upd?'A sharper map is ready. Download it on Wi-Fi, or keep using the one you have.':'Save the whole island to this phone. Do this on Wi-Fi.'}</p>
   <button class="btn" id="go">Download ${mb(need)}</button>${upd?'<button class="btn alt" id="skip">Not now</button>':''}
   <p class="note">Keep the app open until it finishes. If it stops, reopen it and it carries on where it left off.</p>`);
-  if(upd)$('#skip').onclick=()=>{start();toast('Some areas may be blank until you download the update.')};
+  if(upd)$('#skip').onclick=()=>{IDX=old;start()};
   $('#go').onclick=async()=>{
     abort=false;step(`<p id="t">Saving Kauai to this phone</p><div class="bar"><i></i></div><p class="note" id="n"></p>`);
     let lock;try{lock=await navigator.wakeLock?.request('screen')}catch{}
@@ -101,12 +107,13 @@ async function boot(){
       $('#t').textContent='Checking the saved copy';
       await sw;
       const left=await missing();if(left.length)throw Error(left.length+' pieces did not save');
-      await prune();ls.set('done',1);lock?.release?.();
+      await tx('readwrite',s=>s.put(IDX,'idx'));await prune();lock?.release?.();
       step(`<p><b>Saved.</b> The map now works without internet.</p><ol><li>Tap <b>Open the map</b>, then the location button at the bottom right, and allow location.</li><li>Turn on Airplane Mode and open the app again to check it before you leave.</li></ol><button class="btn" id="open">Open the map</button>`);
       $('#open').onclick=start;
     }catch(e){
       lock?.release?.();abort=true;
-      step(`<p>${e?.name==='QuotaExceededError'?'There isn\'t enough free space on this phone.':'The download stopped before it finished.'} What was saved is kept.</p><p class="note">${esc(e.message)}</p><button class="btn" id="go2">Try again</button>`);
+      step(`<p>${e?.name==='QuotaExceededError'?'There isn\'t enough free space on this phone.':'The download stopped before it finished.'} What was saved is kept.</p><p class="note">${esc(e.message)}</p><button class="btn" id="go2">Try again</button>${old?'<button class="btn alt" id="keep">Use the map I have</button>':''}`);
+      if(old)$('#keep').onclick=()=>{IDX=old;start()};
       $('#go2').onclick=boot;
     }
   };
